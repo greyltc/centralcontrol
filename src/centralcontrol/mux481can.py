@@ -32,7 +32,7 @@ class Mux481can:
         """
         self.disconnect()
 
-    def __init__(self, address: str = "192.168.255.1", timeout: float = 2, expected_muxes: list[str] = [], remap=None):
+    def __init__(self, address: str = "192.168.255.1", timeout: float = 2, expected_muxes: list[str] = [], remap=None, **kwargs):
         """Construct object.
 
         Parameters

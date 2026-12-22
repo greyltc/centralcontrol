@@ -819,7 +819,7 @@ class k2400(object):
                     self.lg.debug("Contact check option not installed")
             else:
                 self.lg.debug("Contact check function requires 4-wire mode")
-        elif self.cc_mode == "external":
+        elif self.cc_mode in ["external", "independent"]:
             sense_current = 0.001  # A
             compliance_voltage = 3  # V
             self.outOn(on=False)
@@ -829,8 +829,9 @@ class k2400(object):
                     self.write("sense:voltage:nplc 0.1")
                     self.write("sense:current:nplc 0.1")
                     self.write("sense:resistance:nplc 0.1")
-                    self.set_do(13)  # HI check
-                    time.sleep(self.t_relay_bounce)
+                    if self.cc_mode == "external":
+                        self.set_do(13)  # HI check
+                        time.sleep(self.t_relay_bounce)
                     self.setupDC(sourceVoltage=False, compliance=compliance_voltage, setPoint=sense_current, senseRange="f", ohms=True)
                     self.last_lo = False  # mark as set up for hi side checking
                 else:
@@ -855,7 +856,10 @@ class k2400(object):
         tests if the output remains on after that. if so, the contact check passed
         True for contacted. always true if the sourcemeter hardware does not support this feature
         """
-        # cc_mode can be "none", "external" or "internal" (internal is for -c model 24XXs only)
+        # cc_mode can be "none", "external", "internal" or "independent"
+        # internal is for -c model 24XXs only
+        # external is for contact checker connected to the SMU's digital output pins (requires external relays)
+        # independent is for when the contact checker is not managed by the smu
         good_contact = False
         r_val = 1000000.0
         if self.cc_mode == "internal":
@@ -896,6 +900,20 @@ class k2400(object):
                         #         self.lg.debug(f"CC resistance out of bounds: abs({r_val}Ω) >= {self.threshold_ohm}Ω")
                         # else:
                         #     self.lg.debug(f"CC compliance failure: V={m[0]}V, I={m[1]}A")
+        elif self.cc_mode == "independent":
+            m = self.measure()[0]
+            if len(m) == 5:
+                r_val = m[2]
+                status = int(m[4])
+                in_compliance = (1 << 3) & status  # check compliance bit (3) in status word
+                if not in_compliance:
+                    if abs(r_val) < self.threshold_ohm:
+                        good_contact = True
+                #         self.lg.debug(f"CC resistance in  of bounds: abs({r_val}Ω) <  {self.threshold_ohm}Ω")
+                #     else:
+                #         self.lg.debug(f"CC resistance out of bounds: abs({r_val}Ω) >= {self.threshold_ohm}Ω")
+                # else:
+                #     self.lg.debug(f"CC compliance failure: V={m[0]}V, I={m[1]}A")
         elif self.cc_mode == "none":
             good_contact = True
         return (good_contact, r_val)

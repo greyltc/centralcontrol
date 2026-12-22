@@ -256,6 +256,8 @@ class MC(object):
 
     def set_mux(self, mux_settings: list[tuple[str, int]] | list[tuple[str, str]]) -> None:
         """program mux with failure recovery logic. returns nothing but raises a value error on failure"""
+        if self.mux is not None:
+            self.mux.set_mux(mux_settings)
         if self.enabled:
             if not self.set_mux_attempt(mux_settings):
                 self.lg.debug("Trying to recover from mux set error")

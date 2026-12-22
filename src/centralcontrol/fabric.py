@@ -32,6 +32,7 @@ import redis
 # import redis_annex
 
 from centralcontrol.mux481can import Mux481can
+from centralcontrol.platmux import PlatMux
 from centralcontrol import virt
 from centralcontrol.illumination import LightAPI
 from centralcontrol.illumination import factory as ill_fac
@@ -336,7 +337,7 @@ class Fabric(object):
             # lo side stuff
             # uslots = list(set(slots))  # unique substrates
             uidx = [slots.index(x) for x in set(slots)]  # indicies of unique slots
-            lo_side_mux_strings = [("TOP", f"{(1<<0):010}"), ("BOT", f"{(1<<1):010}")]
+            lo_side_mux_strings = [("COM", f"{(1<<0):010}"),]
             for i in uidx:
                 for pad, sel in lo_side_mux_strings:
                     line = {}
@@ -373,24 +374,28 @@ class Fabric(object):
             for sm in sms:
                 sm.enable_cc_mode(True)
 
+            mc.mux.check_hi = True
             last_slot = None
             for line in hconns:
                 this_slot = line["slot"]
                 if last_slot and (last_slot != this_slot) and (last_slot != "OFF"):
                     Fabric.select_pixel(mc, [(last_slot, 0)])  # make sure the last slot is cleaned up
-                Fabric.select_pixel(mc, [(line["slot"], line["dlp"])])
+                Fabric.select_pixel(mc, [(line["slot"], line["pad"])])
                 line["data"] = sms[line["smi"]].do_contact_check(False)
                 last_slot = this_slot
             conns += hconns
+            mc.mux.check_hi = False
 
+            mc.mux.check_lo = True
             for line in lconns:
                 this_slot = line["slot"]
                 if last_slot and (last_slot != this_slot) and (last_slot != "OFF"):
                     Fabric.select_pixel(mc, [(last_slot, 0)])  # make sure the last slot is cleaned up
-                Fabric.select_pixel(mc, [(line["slot"], line["dlp"])])
+                Fabric.select_pixel(mc, [(line["slot"], line["pad"])])
                 line["data"] = sms[line["smi"]].do_contact_check(True)
                 last_slot = this_slot
             conns += lconns
+            mc.mux.check_lo = False
 
             # disable cc mode
             for sm in sms:
@@ -829,18 +834,21 @@ class Fabric(object):
                     fake_mux = config["mux"]["virtual"] == True
                 if "enabled" in config["mux"]:
                     mux_enabled = config["mux"]["enabled"] == True
-                if "address" in config["mux"]:
-                    mux_address_split = config["mux"]["address"].split("://")
-                    if config["mux"] == "std://mc":
-                        mux_address = config["mux"]["address"]
-                        mux_enabled = False  # is is an MC mux, not a standalone one
-                    elif mux_address_split[0] == "canmux":
-                        mux_address = mux_address_split[1]
-
             if fake_mux:
                 ThisMux = virt.FakeMux
             else:
-                ThisMux = Mux481can
+                ThisMux = PlatMux
+            if "address" in config["mux"]:
+                mux_address_split = config["mux"]["address"].split("://")
+                if config["mux"] == "std://mc":
+                    mux_address = config["mux"]["address"]
+                    mux_enabled = False  # is is an MC mux, not a standalone one
+                elif mux_address_split[0] == "canmux":
+                    mux_address = mux_address_split[1]
+                    ThisMux = Mux481can
+                elif mux_address_split[0] == "platmux":
+                    mux_address = mux_address_split[1]
+                    ThisMux = PlatMux
             ThisMux.enabled = mux_enabled
 
             if fake_mc:
@@ -876,6 +884,7 @@ class Fabric(object):
             mux_args = {}
             mux_args["address"] = mux_address
             mux_args["expected_muxes"] = std_expected_muxes
+            mux_args["enabled"] = mux_enabled
             # handle a remapped mux
             if "remap" in config["mux"]:
                 remap = {}
@@ -932,7 +941,7 @@ class Fabric(object):
 
                 mux = stack.enter_context(ThisMux(**mux_args))  # init and connect mux
                 mux.enabled = mux_enabled
-                if mux.enabled:
+                if type(mux) == Mux481can and mux.enabled:
                     mux.connect()
                 mc = stack.enter_context(ThisMC(**mc_args))  # init and connect pcb
                 mc.mux = mux  # TODO: remove this hack
@@ -1572,7 +1581,7 @@ class Fabric(object):
         return ret_val
 
     @staticmethod
-    def select_pixel(pcb: MC | virt.FakeMC | Mux481can | virt.FakeMux, mux_sels: list[tuple[str, int]] | list[tuple[str, str]] | None = None):
+    def select_pixel(pcb: MC | virt.FakeMC | Mux481can | PlatMux | virt.FakeMux, mux_sels: list[tuple[str, int]] | list[tuple[str, str]] | None = None):
         """manipulates the mux. returns nothing and throws a value error if there was a filaure"""
         if mux_sels is None:
             mux_sels = [("OFF", 0)]  # empty call disconnects everything
